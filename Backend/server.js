@@ -12,16 +12,30 @@ dotenv.config();
 // Initialize express
 const app = express();
 
-// Connect to MongoDB
-mongoose.connect(process.env.MONGO_URI, {
-  useNewUrlParser: true,
-  useUnifiedTopology: true,
-})
-.then(() => console.log('MongoDB Connected'))
-.catch(err => {
-  console.error('MongoDB connection error:', err);
-  process.exit(1);
-});
+// Connect to MongoDB, retrying a few times before giving up.
+// On Render's free plan the app sleeps when idle, so the first connection
+// after waking up can be slow or fail once. Retrying keeps that from
+// crashing the whole server.
+const MONGO_RETRIES = 5;
+const MONGO_RETRY_DELAY_MS = 5000;
+
+const connectDB = async (retriesLeft = MONGO_RETRIES) => {
+  try {
+    await mongoose.connect(process.env.MONGO_URI);
+    console.log('MongoDB Connected');
+  } catch (err) {
+    console.error('MongoDB connection error:', err.message);
+    if (retriesLeft > 0) {
+      console.log(`Retrying MongoDB connection in ${MONGO_RETRY_DELAY_MS / 1000}s (${retriesLeft} retries left)...`);
+      setTimeout(() => connectDB(retriesLeft - 1), MONGO_RETRY_DELAY_MS);
+    } else {
+      console.error('MongoDB connection failed after all retries, exiting.');
+      process.exit(1);
+    }
+  }
+};
+
+connectDB();
 
 // Middleware
 app.use(express.json());
